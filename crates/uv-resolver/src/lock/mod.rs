@@ -1391,28 +1391,28 @@ impl Lock {
 
     /// Returns the TOML representation of this lockfile.
     pub fn to_toml(&self) -> Result<String, toml_edit::ser::Error> {
-        self.to_toml_()
+        Lock::to_toml_(self)
     }
 
-    fn to_toml_(&self) -> Result<String, toml_edit::ser::Error> {
+    fn to_toml_(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
         // Catch a lockfile where the union of fork markers doesn't cover the supported
         // environments.
-        debug_assert!(self.check_marker_coverage().is_ok());
+        debug_assert!(lock.check_marker_coverage().is_ok());
 
         // We construct a TOML document manually instead of going through Serde to enable
         // the use of inline tables.
         let mut doc = toml_edit::DocumentMut::new();
-        doc.insert("version", value(i64::from(self.version)));
+        doc.insert("version", value(i64::from(lock.version)));
 
-        if self.revision > 0 {
-            doc.insert("revision", value(i64::from(self.revision)));
+        if lock.revision > 0 {
+            doc.insert("revision", value(i64::from(lock.revision)));
         }
 
-        doc.insert("requires-python", value(self.requires_python.to_string()));
+        doc.insert("requires-python", value(lock.requires_python.to_string()));
 
-        if !self.fork_markers.is_empty() {
+        if !lock.fork_markers.is_empty() {
             let fork_markers = each_element_on_its_line_array(
-                simplified_universal_markers(&self.fork_markers, &self.requires_python).into_iter(),
+                simplified_universal_markers(&lock.fork_markers, &lock.requires_python).into_iter(),
             );
             if !fork_markers.is_empty() {
                 doc.insert("resolution-markers", value(fork_markers));
@@ -1421,34 +1421,34 @@ impl Lock {
 
         // The simplified marker space covered by this resolution.
         let simplified_environment =
-            SimplifiedMarkerTree::new(&self.requires_python, self.fork_markers_union())
+            SimplifiedMarkerTree::new(&lock.requires_python, lock.fork_markers_union())
                 .as_simplified_marker_tree();
 
-        if !self.supported_environments.is_empty() {
+        if !lock.supported_environments.is_empty() {
             let supported_environments = each_element_on_its_line_array(
-                self.supported_environments
+                lock.supported_environments
                     .iter()
                     .copied()
-                    .map(|marker| SimplifiedMarkerTree::new(&self.requires_python, marker))
+                    .map(|marker| SimplifiedMarkerTree::new(&lock.requires_python, marker))
                     .filter_map(SimplifiedMarkerTree::try_to_string),
             );
             doc.insert("supported-markers", value(supported_environments));
         }
 
-        if !self.required_environments.is_empty() {
+        if !lock.required_environments.is_empty() {
             let required_environments = each_element_on_its_line_array(
-                self.required_environments
+                lock.required_environments
                     .iter()
                     .copied()
-                    .map(|marker| SimplifiedMarkerTree::new(&self.requires_python, marker))
+                    .map(|marker| SimplifiedMarkerTree::new(&lock.requires_python, marker))
                     .filter_map(SimplifiedMarkerTree::try_to_string),
             );
             doc.insert("required-markers", value(required_environments));
         }
 
-        if !self.conflicts.is_empty() {
+        if !lock.conflicts.is_empty() {
             let mut list = Array::new();
-            for set in self.conflicts.iter() {
+            for set in lock.conflicts.iter() {
                 list.push(each_element_on_its_line_array(set.iter().map(|item| {
                     let mut table = InlineTable::new();
                     table.insert("package", Value::from(item.package().to_string()));
@@ -1473,25 +1473,25 @@ impl Lock {
         {
             let mut options_table = Table::new();
 
-            if self.options.resolution_mode != ResolutionMode::default() {
+            if lock.options.resolution_mode != ResolutionMode::default() {
                 options_table.insert(
                     "resolution-mode",
-                    value(self.options.resolution_mode.to_string()),
+                    value(lock.options.resolution_mode.to_string()),
                 );
             }
-            if self.options.prerelease_mode != PrereleaseMode::default() {
+            if lock.options.prerelease_mode != PrereleaseMode::default() {
                 options_table.insert(
                     "prerelease-mode",
-                    value(self.options.prerelease_mode.to_string()),
+                    value(lock.options.prerelease_mode.to_string()),
                 );
             }
-            if self.options.fork_strategy != ForkStrategy::default() {
+            if lock.options.fork_strategy != ForkStrategy::default() {
                 options_table.insert(
                     "fork-strategy",
-                    value(self.options.fork_strategy.to_string()),
+                    value(lock.options.fork_strategy.to_string()),
                 );
             }
-            let exclude_newer = &self.options.exclude_newer;
+            let exclude_newer = &lock.options.exclude_newer;
             if !exclude_newer.is_empty() {
                 // Always serialize global exclude-newer as a string
                 if let Some(global) = &exclude_newer.global {
@@ -1551,11 +1551,11 @@ impl Lock {
         {
             let mut manifest_table = Table::new();
 
-            if !self.manifest.members.is_empty() {
+            if !lock.manifest.members.is_empty() {
                 manifest_table.insert(
                     "members",
                     value(each_element_on_its_line_array(
-                        self.manifest
+                        lock.manifest
                             .members
                             .iter()
                             .map(std::string::ToString::to_string),
@@ -1563,8 +1563,8 @@ impl Lock {
                 );
             }
 
-            if !self.manifest.requirements.is_empty() {
-                let requirements = self
+            if !lock.manifest.requirements.is_empty() {
+                let requirements = lock
                     .manifest
                     .requirements
                     .iter()
@@ -1583,8 +1583,8 @@ impl Lock {
                 manifest_table.insert("requirements", value(requirements));
             }
 
-            if !self.manifest.constraints.is_empty() {
-                let constraints = self
+            if !lock.manifest.constraints.is_empty() {
+                let constraints = lock
                     .manifest
                     .constraints
                     .iter()
@@ -1603,8 +1603,8 @@ impl Lock {
                 manifest_table.insert("constraints", value(constraints));
             }
 
-            if !self.manifest.overrides.is_empty() {
-                let overrides = self
+            if !lock.manifest.overrides.is_empty() {
+                let overrides = lock
                     .manifest
                     .overrides
                     .iter()
@@ -1623,8 +1623,8 @@ impl Lock {
                 manifest_table.insert("overrides", value(overrides));
             }
 
-            if !self.manifest.excludes.is_empty() {
-                let excludes = self
+            if !lock.manifest.excludes.is_empty() {
+                let excludes = lock
                     .manifest
                     .excludes
                     .iter()
@@ -1640,8 +1640,8 @@ impl Lock {
                 manifest_table.insert("excludes", value(excludes));
             }
 
-            if !self.manifest.build_constraints.is_empty() {
-                let build_constraints = self
+            if !lock.manifest.build_constraints.is_empty() {
+                let build_constraints = lock
                     .manifest
                     .build_constraints
                     .iter()
@@ -1660,9 +1660,9 @@ impl Lock {
                 manifest_table.insert("build-constraints", value(build_constraints));
             }
 
-            if !self.manifest.dependency_groups.is_empty() {
+            if !lock.manifest.dependency_groups.is_empty() {
                 let mut dependency_groups = Table::new();
-                for (extra, requirements) in &self.manifest.dependency_groups {
+                for (extra, requirements) in &lock.manifest.dependency_groups {
                     let requirements = requirements
                         .iter()
                         .map(|requirement| {
@@ -1686,9 +1686,9 @@ impl Lock {
                 }
             }
 
-            if !self.manifest.dependency_metadata.is_empty() {
+            if !lock.manifest.dependency_metadata.is_empty() {
                 let mut tables = ArrayOfTables::new();
-                for metadata in &self.manifest.dependency_metadata {
+                for metadata in &lock.manifest.dependency_metadata {
                     let mut table = Table::new();
                     table.insert("name", value(metadata.name.to_string()));
                     if let Some(version) = metadata.version.as_ref() {
@@ -1730,14 +1730,15 @@ impl Lock {
         // overwhelmingly common case), we can omit some data (like source and
         // version) on dependency edges since it is strictly redundant.
         let mut dist_count_by_name: FxHashMap<PackageName, u64> = FxHashMap::default();
-        for dist in &self.packages {
+        for dist in &lock.packages {
             *dist_count_by_name.entry(dist.id.name.clone()).or_default() += 1;
         }
 
         let mut packages = ArrayOfTables::new();
-        for dist in &self.packages {
-            packages.push(dist.to_toml(
-                &self.requires_python,
+        for dist in &lock.packages {
+            packages.push(Package::to_toml(
+                dist,
+                &lock.requires_python,
                 simplified_environment,
                 &dist_count_by_name,
             )?);
@@ -3820,37 +3821,37 @@ impl Package {
     }
 
     fn to_toml(
-        &self,
+        package: &Package,
         requires_python: &RequiresPython,
         simplified_environment: MarkerTree,
         dist_count_by_name: &FxHashMap<PackageName, u64>,
     ) -> Result<Table, toml_edit::ser::Error> {
         let mut table = Table::new();
 
-        self.id.to_toml(None, &mut table);
+        PackageId::to_toml(&package.id, None, &mut table);
 
-        if !self.fork_markers.is_empty() {
+        if !package.fork_markers.is_empty() {
             let fork_markers = each_element_on_its_line_array(
-                simplified_universal_markers(&self.fork_markers, requires_python).into_iter(),
+                simplified_universal_markers(&package.fork_markers, requires_python).into_iter(),
             );
             if !fork_markers.is_empty() {
                 table.insert("resolution-markers", value(fork_markers));
             }
         }
 
-        if !self.dependencies.is_empty() {
-            let deps = each_element_on_its_line_array(self.dependencies.iter().map(|dep| {
-                dep.to_toml(simplified_environment, dist_count_by_name)
+        if !package.dependencies.is_empty() {
+            let deps = each_element_on_its_line_array(package.dependencies.iter().map(|dep| {
+                Dependency::to_toml(dep, simplified_environment, dist_count_by_name)
                     .into_inline_table()
             }));
             table.insert("dependencies", value(deps));
         }
 
-        if !self.optional_dependencies.is_empty() {
+        if !package.optional_dependencies.is_empty() {
             let mut optional_deps = Table::new();
-            for (extra, deps) in &self.optional_dependencies {
+            for (extra, deps) in &package.optional_dependencies {
                 let deps = each_element_on_its_line_array(deps.iter().map(|dep| {
-                    dep.to_toml(simplified_environment, dist_count_by_name)
+                    Dependency::to_toml(dep, simplified_environment, dist_count_by_name)
                         .into_inline_table()
                 }));
                 if !deps.is_empty() {
@@ -3862,11 +3863,11 @@ impl Package {
             }
         }
 
-        if !self.dependency_groups.is_empty() {
+        if !package.dependency_groups.is_empty() {
             let mut dependency_groups = Table::new();
-            for (extra, deps) in &self.dependency_groups {
+            for (extra, deps) in &package.dependency_groups {
                 let deps = each_element_on_its_line_array(deps.iter().map(|dep| {
-                    dep.to_toml(simplified_environment, dist_count_by_name)
+                    Dependency::to_toml(dep, simplified_environment, dist_count_by_name)
                         .into_inline_table()
                 }));
                 if !deps.is_empty() {
@@ -3878,13 +3879,14 @@ impl Package {
             }
         }
 
-        if let Some(ref sdist) = self.sdist {
-            table.insert("sdist", value(sdist.to_toml()?));
+        if let Some(ref sdist) = package.sdist {
+            table.insert("sdist", value(SourceDist::to_toml(sdist)?));
         }
 
-        if !self.wheels.is_empty() {
+        if !package.wheels.is_empty() {
             let wheels = each_element_on_its_line_array(
-                self.wheels
+                package
+                    .wheels
                     .iter()
                     .map(Wheel::to_toml)
                     .collect::<Result<Vec<_>, _>>()?
@@ -3897,8 +3899,8 @@ impl Package {
         {
             let mut metadata_table = Table::new();
 
-            if !self.metadata.requires_dist.is_empty() {
-                let requires_dist = self
+            if !package.metadata.requires_dist.is_empty() {
+                let requires_dist = package
                     .metadata
                     .requires_dist
                     .iter()
@@ -3917,9 +3919,9 @@ impl Package {
                 metadata_table.insert("requires-dist", value(requires_dist));
             }
 
-            if !self.metadata.dependency_groups.is_empty() {
+            if !package.metadata.dependency_groups.is_empty() {
                 let mut dependency_groups = Table::new();
-                for (extra, deps) in &self.metadata.dependency_groups {
+                for (extra, deps) in &package.metadata.dependency_groups {
                     let deps = deps
                         .iter()
                         .map(|requirement| {
@@ -3941,8 +3943,8 @@ impl Package {
                 }
             }
 
-            if !self.metadata.provides_extra.is_empty() {
-                let provides_extras = self
+            if !package.metadata.provides_extra.is_empty() {
+                let provides_extras = package
                     .metadata
                     .provides_extra
                     .iter()
@@ -4286,14 +4288,18 @@ impl PackageId {
     /// (i.e., it has a count of 1 in the map), then the `version` and `source`
     /// fields are omitted. In all other cases, including when a map is not
     /// given, the `version` and `source` fields are written.
-    fn to_toml(&self, dist_count_by_name: Option<&FxHashMap<PackageName, u64>>, table: &mut Table) {
-        let count = dist_count_by_name.and_then(|map| map.get(&self.name).copied());
-        table.insert("name", value(self.name.to_string()));
+    fn to_toml(
+        package_id: &PackageId,
+        dist_count_by_name: Option<&FxHashMap<PackageName, u64>>,
+        table: &mut Table,
+    ) {
+        let count = dist_count_by_name.and_then(|map| map.get(&package_id.name).copied());
+        table.insert("name", value(package_id.name.to_string()));
         if count.is_none_or(|count| count > 1) {
-            if let Some(version) = &self.version {
+            if let Some(version) = &package_id.version {
                 table.insert("version", value(version.to_string()));
             }
-            self.source.to_toml(table);
+            Source::to_toml(&package_id.source, table);
         }
     }
 }
@@ -4659,9 +4665,9 @@ impl Source {
         }
     }
 
-    fn to_toml(&self, table: &mut Table) {
+    fn to_toml(source: &Source, table: &mut Table) {
         let mut source_table = InlineTable::new();
-        match self {
+        match source {
             Self::Registry(source) => match source {
                 RegistrySource::Url(url) => {
                     source_table.insert("registry", Value::from(url.as_ref()));
@@ -5282,9 +5288,9 @@ enum SourceDistWire {
 
 impl SourceDist {
     /// Returns the TOML representation of this source distribution.
-    fn to_toml(&self) -> Result<InlineTable, toml_edit::ser::Error> {
+    fn to_toml(source_dist: &SourceDist) -> Result<InlineTable, toml_edit::ser::Error> {
         let mut table = InlineTable::new();
-        match self {
+        match source_dist {
             Self::Metadata { .. } => {}
             Self::Url { url, .. } => {
                 table.insert("url", Value::from(url.as_ref()));
@@ -5293,16 +5299,16 @@ impl SourceDist {
                 table.insert("path", Value::from(PortablePath::from(path).to_string()));
             }
         }
-        if let Some(hash) = self.hash() {
+        if let Some(hash) = source_dist.hash() {
             table.insert("hash", Value::from(hash.to_string()));
         }
-        if let Some(size) = self.size() {
+        if let Some(size) = source_dist.size() {
             table.insert(
                 "size",
                 toml_edit::ser::ValueSerializer::new().serialize_u64(size)?,
             );
         }
-        if let Some(upload_time) = self.upload_time() {
+        if let Some(upload_time) = source_dist.upload_time() {
             table.insert("upload-time", Value::from(upload_time.to_string()));
         }
         Ok(table)
@@ -5765,9 +5771,9 @@ enum WheelWireSource {
 
 impl Wheel {
     /// Returns the TOML representation of this wheel.
-    fn to_toml(&self) -> Result<InlineTable, toml_edit::ser::Error> {
+    fn to_toml(wheel: &Wheel) -> Result<InlineTable, toml_edit::ser::Error> {
         let mut table = InlineTable::new();
-        match &self.url {
+        match &wheel.url {
             WheelWireSource::Url { url } => {
                 table.insert("url", Value::from(url.as_ref()));
             }
@@ -5778,19 +5784,19 @@ impl Wheel {
                 table.insert("filename", Value::from(filename.to_string()));
             }
         }
-        if let Some(ref hash) = self.hash {
+        if let Some(ref hash) = wheel.hash {
             table.insert("hash", Value::from(hash.to_string()));
         }
-        if let Some(size) = self.size {
+        if let Some(size) = wheel.size {
             table.insert(
                 "size",
                 toml_edit::ser::ValueSerializer::new().serialize_u64(size)?,
             );
         }
-        if let Some(upload_time) = self.upload_time {
+        if let Some(upload_time) = wheel.upload_time {
             table.insert("upload-time", Value::from(upload_time.to_string()));
         }
-        if let Some(zstd) = &self.zstd {
+        if let Some(zstd) = &wheel.zstd {
             let mut inner = InlineTable::new();
             if let Some(ref hash) = zstd.hash {
                 inner.insert("hash", Value::from(hash.to_string()));
@@ -5911,15 +5917,14 @@ impl Dependency {
 
     /// Returns the TOML representation of this dependency.
     fn to_toml(
-        &self,
+        dependency: &Dependency,
         simplified_environment: MarkerTree,
         dist_count_by_name: &FxHashMap<PackageName, u64>,
     ) -> Table {
         let mut table = Table::new();
-        self.package_id
-            .to_toml(Some(dist_count_by_name), &mut table);
-        if !self.extra.is_empty() {
-            let extra_array = self
+        PackageId::to_toml(&dependency.package_id, Some(dist_count_by_name), &mut table);
+        if !dependency.extra.is_empty() {
+            let extra_array = dependency
                 .extra
                 .iter()
                 .map(ToString::to_string)
@@ -5927,7 +5932,7 @@ impl Dependency {
             table.insert("extra", value(extra_array));
         }
         // Avoid restating the resolution's environment on every dependency edge.
-        if let Some(marker) = self
+        if let Some(marker) = dependency
             .simplified_marker
             .as_simplified_marker_tree()
             .restrict(simplified_environment)
