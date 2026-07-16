@@ -12,8 +12,8 @@ use crate::fork_strategy::ForkStrategy;
 use crate::{ExcludeNewerOverride, ExcludeNewerValue, PrereleaseMode, ResolutionMode};
 
 use super::{
-    Dependency, DirectSource, Lock, Package, PackageId, RegistrySource, ResolverOptions, Source,
-    SourceDist, Wheel, WheelWireSource, each_element_on_its_line_array,
+    Dependency, DirectSource, Lock, Package, PackageId, RegistrySource, ResolverManifest,
+    ResolverOptions, Source, SourceDist, Wheel, WheelWireSource, each_element_on_its_line_array,
     simplified_universal_markers,
 };
 
@@ -95,184 +95,7 @@ fn write_lock(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
     }
 
     write_options(&mut doc, &lock.options);
-
-    // Write the manifest that was used to generate the resolution.
-    {
-        let mut manifest_table = Table::new();
-
-        if !lock.manifest.members.is_empty() {
-            manifest_table.insert(
-                "members",
-                value(each_element_on_its_line_array(
-                    lock.manifest
-                        .members
-                        .iter()
-                        .map(std::string::ToString::to_string),
-                )),
-            );
-        }
-
-        if !lock.manifest.requirements.is_empty() {
-            let requirements = lock
-                .manifest
-                .requirements
-                .iter()
-                .map(|requirement| {
-                    serde::Serialize::serialize(
-                        &requirement,
-                        toml_edit::ser::ValueSerializer::new(),
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let requirements = match requirements.as_slice() {
-                [] => Array::new(),
-                [requirement] => Array::from_iter([requirement]),
-                requirements => each_element_on_its_line_array(requirements.iter()),
-            };
-            manifest_table.insert("requirements", value(requirements));
-        }
-
-        if !lock.manifest.constraints.is_empty() {
-            let constraints = lock
-                .manifest
-                .constraints
-                .iter()
-                .map(|requirement| {
-                    serde::Serialize::serialize(
-                        &requirement,
-                        toml_edit::ser::ValueSerializer::new(),
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let constraints = match constraints.as_slice() {
-                [] => Array::new(),
-                [requirement] => Array::from_iter([requirement]),
-                constraints => each_element_on_its_line_array(constraints.iter()),
-            };
-            manifest_table.insert("constraints", value(constraints));
-        }
-
-        if !lock.manifest.overrides.is_empty() {
-            let overrides = lock
-                .manifest
-                .overrides
-                .iter()
-                .map(|requirement| {
-                    serde::Serialize::serialize(
-                        &requirement,
-                        toml_edit::ser::ValueSerializer::new(),
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let overrides = match overrides.as_slice() {
-                [] => Array::new(),
-                [requirement] => Array::from_iter([requirement]),
-                overrides => each_element_on_its_line_array(overrides.iter()),
-            };
-            manifest_table.insert("overrides", value(overrides));
-        }
-
-        if !lock.manifest.excludes.is_empty() {
-            let excludes = lock
-                .manifest
-                .excludes
-                .iter()
-                .map(|name| {
-                    serde::Serialize::serialize(&name, toml_edit::ser::ValueSerializer::new())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let excludes = match excludes.as_slice() {
-                [] => Array::new(),
-                [name] => Array::from_iter([name]),
-                excludes => each_element_on_its_line_array(excludes.iter()),
-            };
-            manifest_table.insert("excludes", value(excludes));
-        }
-
-        if !lock.manifest.build_constraints.is_empty() {
-            let build_constraints = lock
-                .manifest
-                .build_constraints
-                .iter()
-                .map(|requirement| {
-                    serde::Serialize::serialize(
-                        &requirement,
-                        toml_edit::ser::ValueSerializer::new(),
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let build_constraints = match build_constraints.as_slice() {
-                [] => Array::new(),
-                [requirement] => Array::from_iter([requirement]),
-                build_constraints => each_element_on_its_line_array(build_constraints.iter()),
-            };
-            manifest_table.insert("build-constraints", value(build_constraints));
-        }
-
-        if !lock.manifest.dependency_groups.is_empty() {
-            let mut dependency_groups = Table::new();
-            for (extra, requirements) in &lock.manifest.dependency_groups {
-                let requirements = requirements
-                    .iter()
-                    .map(|requirement| {
-                        serde::Serialize::serialize(
-                            &requirement,
-                            toml_edit::ser::ValueSerializer::new(),
-                        )
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                let requirements = match requirements.as_slice() {
-                    [] => Array::new(),
-                    [requirement] => Array::from_iter([requirement]),
-                    requirements => each_element_on_its_line_array(requirements.iter()),
-                };
-                if !requirements.is_empty() {
-                    dependency_groups.insert(extra.as_ref(), value(requirements));
-                }
-            }
-            if !dependency_groups.is_empty() {
-                manifest_table.insert("dependency-groups", Item::Table(dependency_groups));
-            }
-        }
-
-        if !lock.manifest.dependency_metadata.is_empty() {
-            let mut tables = ArrayOfTables::new();
-            for metadata in &lock.manifest.dependency_metadata {
-                let mut table = Table::new();
-                table.insert("name", value(metadata.name.to_string()));
-                if let Some(version) = metadata.version.as_ref() {
-                    table.insert("version", value(version.to_string()));
-                }
-                if !metadata.requires_dist.is_empty() {
-                    table.insert(
-                        "requires-dist",
-                        value(serde::Serialize::serialize(
-                            &metadata.requires_dist,
-                            toml_edit::ser::ValueSerializer::new(),
-                        )?),
-                    );
-                }
-                if let Some(requires_python) = metadata.requires_python.as_ref() {
-                    table.insert("requires-python", value(requires_python.to_string()));
-                }
-                if !metadata.provides_extra.is_empty() {
-                    table.insert(
-                        "provides-extras",
-                        value(serde::Serialize::serialize(
-                            &metadata.provides_extra,
-                            toml_edit::ser::ValueSerializer::new(),
-                        )?),
-                    );
-                }
-                tables.push(table);
-            }
-            manifest_table.insert("dependency-metadata", Item::ArrayOfTables(tables));
-        }
-
-        if !manifest_table.is_empty() {
-            doc.insert("manifest", Item::Table(manifest_table));
-        }
-    }
+    write_manifest(&mut doc, &lock.manifest)?;
 
     // Count the number of packages for each package name. When
     // there's only one package for a particular package name (the
@@ -371,6 +194,186 @@ fn write_options(doc: &mut DocumentMut, options: &ResolverOptions) {
             doc.insert("options", Item::Table(options_table));
         }
     }
+}
+
+fn write_manifest(
+    doc: &mut DocumentMut,
+    manifest: &ResolverManifest,
+) -> Result<(), toml_edit::ser::Error> {
+    // Write the manifest that was used to generate the resolution.
+    {
+        let mut manifest_table = Table::new();
+
+        if !manifest.members.is_empty() {
+            manifest_table.insert(
+                "members",
+                value(each_element_on_its_line_array(
+                    manifest
+                        .members
+                        .iter()
+                        .map(std::string::ToString::to_string),
+                )),
+            );
+        }
+
+        if !manifest.requirements.is_empty() {
+            let requirements = manifest
+                .requirements
+                .iter()
+                .map(|requirement| {
+                    serde::Serialize::serialize(
+                        &requirement,
+                        toml_edit::ser::ValueSerializer::new(),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let requirements = match requirements.as_slice() {
+                [] => Array::new(),
+                [requirement] => Array::from_iter([requirement]),
+                requirements => each_element_on_its_line_array(requirements.iter()),
+            };
+            manifest_table.insert("requirements", value(requirements));
+        }
+
+        if !manifest.constraints.is_empty() {
+            let constraints = manifest
+                .constraints
+                .iter()
+                .map(|requirement| {
+                    serde::Serialize::serialize(
+                        &requirement,
+                        toml_edit::ser::ValueSerializer::new(),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let constraints = match constraints.as_slice() {
+                [] => Array::new(),
+                [requirement] => Array::from_iter([requirement]),
+                constraints => each_element_on_its_line_array(constraints.iter()),
+            };
+            manifest_table.insert("constraints", value(constraints));
+        }
+
+        if !manifest.overrides.is_empty() {
+            let overrides = manifest
+                .overrides
+                .iter()
+                .map(|requirement| {
+                    serde::Serialize::serialize(
+                        &requirement,
+                        toml_edit::ser::ValueSerializer::new(),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let overrides = match overrides.as_slice() {
+                [] => Array::new(),
+                [requirement] => Array::from_iter([requirement]),
+                overrides => each_element_on_its_line_array(overrides.iter()),
+            };
+            manifest_table.insert("overrides", value(overrides));
+        }
+
+        if !manifest.excludes.is_empty() {
+            let excludes = manifest
+                .excludes
+                .iter()
+                .map(|name| {
+                    serde::Serialize::serialize(&name, toml_edit::ser::ValueSerializer::new())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let excludes = match excludes.as_slice() {
+                [] => Array::new(),
+                [name] => Array::from_iter([name]),
+                excludes => each_element_on_its_line_array(excludes.iter()),
+            };
+            manifest_table.insert("excludes", value(excludes));
+        }
+
+        if !manifest.build_constraints.is_empty() {
+            let build_constraints = manifest
+                .build_constraints
+                .iter()
+                .map(|requirement| {
+                    serde::Serialize::serialize(
+                        &requirement,
+                        toml_edit::ser::ValueSerializer::new(),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let build_constraints = match build_constraints.as_slice() {
+                [] => Array::new(),
+                [requirement] => Array::from_iter([requirement]),
+                build_constraints => each_element_on_its_line_array(build_constraints.iter()),
+            };
+            manifest_table.insert("build-constraints", value(build_constraints));
+        }
+
+        if !manifest.dependency_groups.is_empty() {
+            let mut dependency_groups = Table::new();
+            for (extra, requirements) in &manifest.dependency_groups {
+                let requirements = requirements
+                    .iter()
+                    .map(|requirement| {
+                        serde::Serialize::serialize(
+                            &requirement,
+                            toml_edit::ser::ValueSerializer::new(),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let requirements = match requirements.as_slice() {
+                    [] => Array::new(),
+                    [requirement] => Array::from_iter([requirement]),
+                    requirements => each_element_on_its_line_array(requirements.iter()),
+                };
+                if !requirements.is_empty() {
+                    dependency_groups.insert(extra.as_ref(), value(requirements));
+                }
+            }
+            if !dependency_groups.is_empty() {
+                manifest_table.insert("dependency-groups", Item::Table(dependency_groups));
+            }
+        }
+
+        if !manifest.dependency_metadata.is_empty() {
+            let mut tables = ArrayOfTables::new();
+            for metadata in &manifest.dependency_metadata {
+                let mut table = Table::new();
+                table.insert("name", value(metadata.name.to_string()));
+                if let Some(version) = metadata.version.as_ref() {
+                    table.insert("version", value(version.to_string()));
+                }
+                if !metadata.requires_dist.is_empty() {
+                    table.insert(
+                        "requires-dist",
+                        value(serde::Serialize::serialize(
+                            &metadata.requires_dist,
+                            toml_edit::ser::ValueSerializer::new(),
+                        )?),
+                    );
+                }
+                if let Some(requires_python) = metadata.requires_python.as_ref() {
+                    table.insert("requires-python", value(requires_python.to_string()));
+                }
+                if !metadata.provides_extra.is_empty() {
+                    table.insert(
+                        "provides-extras",
+                        value(serde::Serialize::serialize(
+                            &metadata.provides_extra,
+                            toml_edit::ser::ValueSerializer::new(),
+                        )?),
+                    );
+                }
+                tables.push(table);
+            }
+            manifest_table.insert("dependency-metadata", Item::ArrayOfTables(tables));
+        }
+
+        if !manifest_table.is_empty() {
+            doc.insert("manifest", Item::Table(manifest_table));
+        }
+    }
+
+    Ok(())
 }
 
 fn write_package(
