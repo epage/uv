@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap;
 use serde::Serializer;
-use toml_edit::{Array, ArrayOfTables, InlineTable, Item, Table, Value, value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value, value};
 
 use uv_distribution_types::{RequiresPython, SimplifiedMarkerTree};
 use uv_fs::PortablePath;
@@ -12,8 +12,9 @@ use crate::fork_strategy::ForkStrategy;
 use crate::{ExcludeNewerOverride, ExcludeNewerValue, PrereleaseMode, ResolutionMode};
 
 use super::{
-    Dependency, DirectSource, Lock, Package, PackageId, RegistrySource, Source, SourceDist, Wheel,
-    WheelWireSource, each_element_on_its_line_array, simplified_universal_markers,
+    Dependency, DirectSource, Lock, Package, PackageId, RegistrySource, ResolverOptions, Source,
+    SourceDist, Wheel, WheelWireSource, each_element_on_its_line_array,
+    simplified_universal_markers,
 };
 
 pub(super) fn to_toml(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
@@ -93,80 +94,7 @@ fn write_lock(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
         doc.insert("conflicts", value(list));
     }
 
-    let options = &lock.options;
-    // Write the settings that were used to generate the resolution.
-    // This enables us to invalidate the lockfile if the user changes
-    // their settings.
-    {
-        let mut options_table = Table::new();
-
-        if options.resolution_mode != ResolutionMode::default() {
-            options_table.insert(
-                "resolution-mode",
-                value(options.resolution_mode.to_string()),
-            );
-        }
-        if options.prerelease_mode != PrereleaseMode::default() {
-            options_table.insert(
-                "prerelease-mode",
-                value(options.prerelease_mode.to_string()),
-            );
-        }
-        if options.fork_strategy != ForkStrategy::default() {
-            options_table.insert("fork-strategy", value(options.fork_strategy.to_string()));
-        }
-        let exclude_newer = &options.exclude_newer;
-        if !exclude_newer.is_empty() {
-            // Always serialize global exclude-newer as a string
-            if let Some(global) = &exclude_newer.global {
-                if let Some(span) = global.span() {
-                    // When a relative span is present, write a no-op timestamp to avoid
-                    // merge conflicts in the lockfile. In a future version of uv, we'll drop
-                    // this field entirely but it's retained for backwards compatibility for now.
-                    let mut noop = value(ExcludeNewerValue::PLACEHOLDER);
-                    if let Item::Value(ref mut v) = noop {
-                        v.decor_mut().set_suffix(" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.");
-                    }
-                    options_table.insert("exclude-newer", noop);
-                    options_table.insert("exclude-newer-span", value(span.to_string()));
-                } else {
-                    options_table.insert("exclude-newer", value(global.to_string()));
-                }
-            }
-
-            // Serialize package-specific exclusions as a separate field
-            if !exclude_newer.package.is_empty() {
-                let mut package_table = toml_edit::Table::new();
-                for (name, setting) in &exclude_newer.package {
-                    match setting {
-                        ExcludeNewerOverride::Enabled(exclude_newer_value) => {
-                            if let Some(span) = exclude_newer_value.span() {
-                                // When a relative span is present, write a no-op timestamp
-                                // for backwards compatibility. This matches treatment for
-                                // the global `exclude-newer`.
-                                let mut inline = toml_edit::InlineTable::new();
-                                inline.insert("timestamp", ExcludeNewerValue::PLACEHOLDER.into());
-                                inline.insert("span", span.to_string().into());
-                                package_table.insert(name.as_ref(), Item::Value(inline.into()));
-                            } else {
-                                // Serialize as simple string
-                                package_table
-                                    .insert(name.as_ref(), value(exclude_newer_value.to_string()));
-                            }
-                        }
-                        ExcludeNewerOverride::Disabled => {
-                            package_table.insert(name.as_ref(), value(false));
-                        }
-                    }
-                }
-                options_table.insert("exclude-newer-package", Item::Table(package_table));
-            }
-        }
-
-        if !options_table.is_empty() {
-            doc.insert("options", Item::Table(options_table));
-        }
-    }
+    write_options(&mut doc, &lock.options);
 
     // Write the manifest that was used to generate the resolution.
     {
@@ -367,6 +295,82 @@ fn write_lock(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
 
     doc.insert("package", Item::ArrayOfTables(packages));
     Ok(doc.to_string())
+}
+
+fn write_options(doc: &mut DocumentMut, options: &ResolverOptions) {
+    // Write the settings that were used to generate the resolution.
+    // This enables us to invalidate the lockfile if the user changes
+    // their settings.
+    {
+        let mut options_table = Table::new();
+
+        if options.resolution_mode != ResolutionMode::default() {
+            options_table.insert(
+                "resolution-mode",
+                value(options.resolution_mode.to_string()),
+            );
+        }
+        if options.prerelease_mode != PrereleaseMode::default() {
+            options_table.insert(
+                "prerelease-mode",
+                value(options.prerelease_mode.to_string()),
+            );
+        }
+        if options.fork_strategy != ForkStrategy::default() {
+            options_table.insert("fork-strategy", value(options.fork_strategy.to_string()));
+        }
+        let exclude_newer = &options.exclude_newer;
+        if !exclude_newer.is_empty() {
+            // Always serialize global exclude-newer as a string
+            if let Some(global) = &exclude_newer.global {
+                if let Some(span) = global.span() {
+                    // When a relative span is present, write a no-op timestamp to avoid
+                    // merge conflicts in the lockfile. In a future version of uv, we'll drop
+                    // this field entirely but it's retained for backwards compatibility for now.
+                    let mut noop = value(ExcludeNewerValue::PLACEHOLDER);
+                    if let Item::Value(ref mut v) = noop {
+                        v.decor_mut().set_suffix(" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.");
+                    }
+                    options_table.insert("exclude-newer", noop);
+                    options_table.insert("exclude-newer-span", value(span.to_string()));
+                } else {
+                    options_table.insert("exclude-newer", value(global.to_string()));
+                }
+            }
+
+            // Serialize package-specific exclusions as a separate field
+            if !exclude_newer.package.is_empty() {
+                let mut package_table = toml_edit::Table::new();
+                for (name, setting) in &exclude_newer.package {
+                    match setting {
+                        ExcludeNewerOverride::Enabled(exclude_newer_value) => {
+                            if let Some(span) = exclude_newer_value.span() {
+                                // When a relative span is present, write a no-op timestamp
+                                // for backwards compatibility. This matches treatment for
+                                // the global `exclude-newer`.
+                                let mut inline = toml_edit::InlineTable::new();
+                                inline.insert("timestamp", ExcludeNewerValue::PLACEHOLDER.into());
+                                inline.insert("span", span.to_string().into());
+                                package_table.insert(name.as_ref(), Item::Value(inline.into()));
+                            } else {
+                                // Serialize as simple string
+                                package_table
+                                    .insert(name.as_ref(), value(exclude_newer_value.to_string()));
+                            }
+                        }
+                        ExcludeNewerOverride::Disabled => {
+                            package_table.insert(name.as_ref(), value(false));
+                        }
+                    }
+                }
+                options_table.insert("exclude-newer-package", Item::Table(package_table));
+            }
+        }
+
+        if !options_table.is_empty() {
+            doc.insert("options", Item::Table(options_table));
+        }
+    }
 }
 
 fn write_package(
