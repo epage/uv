@@ -1391,7 +1391,7 @@ impl Lock {
 
     /// Returns the TOML representation of this lockfile.
     pub fn to_toml(&self) -> Result<String, toml_edit::ser::Error> {
-        serialize::write_lock(self)
+        serialize::to_toml(self)
     }
 
     /// Returns the package with the given name. If there are multiple

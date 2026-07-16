@@ -16,7 +16,11 @@ use super::{
     WheelWireSource, each_element_on_its_line_array, simplified_universal_markers,
 };
 
-pub(super) fn write_lock(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
+pub(super) fn to_toml(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
+    write_lock(lock)
+}
+
+fn write_lock(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
     // Catch a lockfile where the union of fork markers doesn't cover the supported
     // environments.
     debug_assert!(lock.check_marker_coverage().is_ok());
