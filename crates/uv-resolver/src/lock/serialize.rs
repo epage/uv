@@ -93,31 +93,29 @@ fn write_lock(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
         doc.insert("conflicts", value(list));
     }
 
+    let options = &lock.options;
     // Write the settings that were used to generate the resolution.
     // This enables us to invalidate the lockfile if the user changes
     // their settings.
     {
         let mut options_table = Table::new();
 
-        if lock.options.resolution_mode != ResolutionMode::default() {
+        if options.resolution_mode != ResolutionMode::default() {
             options_table.insert(
                 "resolution-mode",
-                value(lock.options.resolution_mode.to_string()),
+                value(options.resolution_mode.to_string()),
             );
         }
-        if lock.options.prerelease_mode != PrereleaseMode::default() {
+        if options.prerelease_mode != PrereleaseMode::default() {
             options_table.insert(
                 "prerelease-mode",
-                value(lock.options.prerelease_mode.to_string()),
+                value(options.prerelease_mode.to_string()),
             );
         }
-        if lock.options.fork_strategy != ForkStrategy::default() {
-            options_table.insert(
-                "fork-strategy",
-                value(lock.options.fork_strategy.to_string()),
-            );
+        if options.fork_strategy != ForkStrategy::default() {
+            options_table.insert("fork-strategy", value(options.fork_strategy.to_string()));
         }
-        let exclude_newer = &lock.options.exclude_newer;
+        let exclude_newer = &options.exclude_newer;
         if !exclude_newer.is_empty() {
             // Always serialize global exclude-newer as a string
             if let Some(global) = &exclude_newer.global {
