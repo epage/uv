@@ -1391,10 +1391,10 @@ impl Lock {
 
     /// Returns the TOML representation of this lockfile.
     pub fn to_toml(&self) -> Result<String, toml_edit::ser::Error> {
-        Lock::to_toml_(self)
+        Lock::write_lock(self)
     }
 
-    fn to_toml_(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
+    fn write_lock(lock: &Lock) -> Result<String, toml_edit::ser::Error> {
         // Catch a lockfile where the union of fork markers doesn't cover the supported
         // environments.
         debug_assert!(lock.check_marker_coverage().is_ok());
@@ -1736,7 +1736,7 @@ impl Lock {
 
         let mut packages = ArrayOfTables::new();
         for dist in &lock.packages {
-            packages.push(Package::to_toml(
+            packages.push(Package::write_package(
                 dist,
                 &lock.requires_python,
                 simplified_environment,
@@ -3820,7 +3820,7 @@ impl Package {
         Ok(Some(sdist))
     }
 
-    fn to_toml(
+    fn write_package(
         package: &Package,
         requires_python: &RequiresPython,
         simplified_environment: MarkerTree,
@@ -3828,7 +3828,7 @@ impl Package {
     ) -> Result<Table, toml_edit::ser::Error> {
         let mut table = Table::new();
 
-        PackageId::to_toml(&package.id, None, &mut table);
+        PackageId::write_package_id(&package.id, None, &mut table);
 
         if !package.fork_markers.is_empty() {
             let fork_markers = each_element_on_its_line_array(
@@ -3841,7 +3841,7 @@ impl Package {
 
         if !package.dependencies.is_empty() {
             let deps = each_element_on_its_line_array(package.dependencies.iter().map(|dep| {
-                Dependency::to_toml(dep, simplified_environment, dist_count_by_name)
+                Dependency::write_dependency(dep, simplified_environment, dist_count_by_name)
                     .into_inline_table()
             }));
             table.insert("dependencies", value(deps));
@@ -3851,7 +3851,7 @@ impl Package {
             let mut optional_deps = Table::new();
             for (extra, deps) in &package.optional_dependencies {
                 let deps = each_element_on_its_line_array(deps.iter().map(|dep| {
-                    Dependency::to_toml(dep, simplified_environment, dist_count_by_name)
+                    Dependency::write_dependency(dep, simplified_environment, dist_count_by_name)
                         .into_inline_table()
                 }));
                 if !deps.is_empty() {
@@ -3867,7 +3867,7 @@ impl Package {
             let mut dependency_groups = Table::new();
             for (extra, deps) in &package.dependency_groups {
                 let deps = each_element_on_its_line_array(deps.iter().map(|dep| {
-                    Dependency::to_toml(dep, simplified_environment, dist_count_by_name)
+                    Dependency::write_dependency(dep, simplified_environment, dist_count_by_name)
                         .into_inline_table()
                 }));
                 if !deps.is_empty() {
@@ -3880,7 +3880,7 @@ impl Package {
         }
 
         if let Some(ref sdist) = package.sdist {
-            table.insert("sdist", value(SourceDist::to_toml(sdist)?));
+            table.insert("sdist", value(SourceDist::write_source_dist(sdist)?));
         }
 
         if !package.wheels.is_empty() {
@@ -3888,7 +3888,7 @@ impl Package {
                 package
                     .wheels
                     .iter()
-                    .map(Wheel::to_toml)
+                    .map(Wheel::write_wheel)
                     .collect::<Result<Vec<_>, _>>()?
                     .into_iter(),
             );
@@ -4288,7 +4288,7 @@ impl PackageId {
     /// (i.e., it has a count of 1 in the map), then the `version` and `source`
     /// fields are omitted. In all other cases, including when a map is not
     /// given, the `version` and `source` fields are written.
-    fn to_toml(
+    fn write_package_id(
         package_id: &PackageId,
         dist_count_by_name: Option<&FxHashMap<PackageName, u64>>,
         table: &mut Table,
@@ -4299,7 +4299,7 @@ impl PackageId {
             if let Some(version) = &package_id.version {
                 table.insert("version", value(version.to_string()));
             }
-            Source::to_toml(&package_id.source, table);
+            Source::write_source(&package_id.source, table);
         }
     }
 }
@@ -4665,7 +4665,7 @@ impl Source {
         }
     }
 
-    fn to_toml(source: &Source, table: &mut Table) {
+    fn write_source(source: &Source, table: &mut Table) {
         let mut source_table = InlineTable::new();
         match source {
             Self::Registry(source) => match source {
@@ -5288,7 +5288,7 @@ enum SourceDistWire {
 
 impl SourceDist {
     /// Returns the TOML representation of this source distribution.
-    fn to_toml(source_dist: &SourceDist) -> Result<InlineTable, toml_edit::ser::Error> {
+    fn write_source_dist(source_dist: &SourceDist) -> Result<InlineTable, toml_edit::ser::Error> {
         let mut table = InlineTable::new();
         match source_dist {
             Self::Metadata { .. } => {}
@@ -5771,7 +5771,7 @@ enum WheelWireSource {
 
 impl Wheel {
     /// Returns the TOML representation of this wheel.
-    fn to_toml(wheel: &Wheel) -> Result<InlineTable, toml_edit::ser::Error> {
+    fn write_wheel(wheel: &Wheel) -> Result<InlineTable, toml_edit::ser::Error> {
         let mut table = InlineTable::new();
         match &wheel.url {
             WheelWireSource::Url { url } => {
@@ -5916,13 +5916,13 @@ impl Dependency {
     }
 
     /// Returns the TOML representation of this dependency.
-    fn to_toml(
+    fn write_dependency(
         dependency: &Dependency,
         simplified_environment: MarkerTree,
         dist_count_by_name: &FxHashMap<PackageName, u64>,
     ) -> Table {
         let mut table = Table::new();
-        PackageId::to_toml(&dependency.package_id, Some(dist_count_by_name), &mut table);
+        PackageId::write_package_id(&dependency.package_id, Some(dist_count_by_name), &mut table);
         if !dependency.extra.is_empty() {
             let extra_array = dependency
                 .extra
