@@ -1391,6 +1391,10 @@ impl Lock {
 
     /// Returns the TOML representation of this lockfile.
     pub fn to_toml(&self) -> Result<String, toml_edit::ser::Error> {
+        self.to_toml_()
+    }
+
+    fn to_toml_(&self) -> Result<String, toml_edit::ser::Error> {
         // Catch a lockfile where the union of fork markers doesn't cover the supported
         // environments.
         debug_assert!(self.check_marker_coverage().is_ok());
